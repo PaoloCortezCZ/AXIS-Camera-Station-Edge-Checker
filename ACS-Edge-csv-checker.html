@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ACS Edge Compatibility Checker</title>
+<style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 40px; max-width: 900px; margin: 0 auto; background-color: #f9f9f9; }
+    h1 { color: #333; text-align: center; }
+    
+    .container { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+    
+    /* Tabs */
+    .tabs { display: flex; border-bottom: 2px solid #ddd; margin-bottom: 20px; }
+    .tab { padding: 10px 20px; cursor: pointer; font-weight: bold; color: #666; border-bottom: 3px solid transparent; }
+    .tab.active { color: #333; border-bottom-color: #FFCF00; }
+    
+    /* Search Section */
+    .input-group { display: flex; gap: 10px; margin-bottom: 15px; }
+    input[type="text"] { flex: 1; padding: 12px; font-size: 16px; border: 1px solid #ddd; border-radius: 4px; }
+    button { padding: 12px 24px; font-size: 16px; cursor: pointer; background-color: #FFCF00; border: none; border-radius: 4px; color: #333; font-weight: bold; transition: background 0.2s; }
+    button:hover { background-color: #e6bb00; }
+
+    /* Bulk Upload Section */
+    .file-upload-area { border: 2px dashed #ddd; padding: 30px; text-align: center; border-radius: 8px; margin-bottom: 20px; }
+    .file-upload-area.dragover { border-color: #FFCF00; background-color: #fffdf0; }
+    
+    /* Results */
+    .result-item { background: white; padding: 12px; margin-bottom: 8px; border-radius: 4px; border-left: 5px solid #ddd; box-shadow: 0 1px 2px rgba(0,0,0,0.05); display: flex; justify-content: space-between; align-items: center; }
+    .result-item.supported { border-left-color: #2e7d32; }
+    .result-item.unsupported { border-left-color: #d32f2f; background-color: #fff5f5; }
+    
+    .category { color: #777; font-size: 0.85em; text-transform: uppercase; margin-right: 10px; }
+    .model-name { font-weight: bold; color: #333; }
+    .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.85em; font-weight: bold; color: white; }
+    .bg-green { background-color: #2e7d32; }
+    .bg-red { background-color: #d32f2f; }
+
+    .summary-box { padding: 15px; border-radius: 4px; margin-bottom: 20px; font-weight: bold; }
+    .summary-success { background-color: #e8f5e9; color: #1b5e20; border: 1px solid #c8e6c9; }
+    .summary-warning { background-color: #ffebee; color: #b71c1c; border: 1px solid #ffcdd2; }
+
+    .hidden { display: none; }
+</style>
+</head>
+<body>
+    <h1>ACS Edge Compatibility Checker</h1>
+
+    <div class="container">
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('single')">Single Search</div>
+            <div class="tab" onclick="switchTab('bulk')">Bulk CSV Check</div>
+        </div>
+
+        <div id="single-view">
+            <p>Enter a camera model (e.g., "M1135") to verify compatibility.</p>
+            <div class="input-group">
+                <input type="text" id="searchInput" placeholder="Type camera model..." onkeyup="if(event.key === 'Enter') checkSingleCompatibility()">
+                <button onclick="checkSingleCompatibility()">Check</button>
+            </div>
+            <div id="single-results"></div>
+        </div>
+
+        <div id="bulk-view" class="hidden">
+            <p>Upload a .csv file containing a list of camera models (one per line or in the first column).</p>
+            <div class="file-upload-area" id="dropZone">
+                <p>Drag & drop CSV here or</p>
+                <input type="file" id="csvInput" accept=".csv">
+                <br><br>
+                <button onclick="processCSV()">Analyze File</button>
+            </div>
+            <div id="bulk-results"></div>
+        </div>
+    </div>
+
+    <script>
+        // === EMBEDDED DATA ===
+        const supportedCameras = [
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion 360"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Bullet LE"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Bullet mini LE"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Cube L"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Cube LW"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Dome V"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Dome WV"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Dome mini LE"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Eye L"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Eye LVE"},
+            {"Category": "AXIS Companion IP cameras", "Product Name": "AXIS Companion Eye mini L"},
+            {"Category": "Audio system devices", "Product Name": "AXIS C8033 Network Audio Bridge"},
+            {"Category": "Audio system devices", "Product Name": "AXIS C8110 Network Audio Bridge"},
+            {"Category": "Audio system devices", "Product Name": "AXIS C8210 Network Audio Amplifier"},
+            {"Category": "Audio/visual alerters", "Product Name": "AXIS D4100-E Network Strobe Siren"},
+            {"Category": "Audio/visual alerters", "Product Name": "AXIS D4100-VE Mk II Network Strobe Siren"},
+            {"Category": "Audio/visual alerters", "Product Name": "AXIS D4200-VE Network Strobe Speaker"},
+            {"Category": "Environmental sensors", "Product Name": "AXIS D6310 Air Quality Sensor"},
+            {"Category": "Explosion-protected cameras", "Product Name": "AXIS P1468-XLE Explosion-Protected Bullet Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "AXIS Q1961-XTE Explosion-Protected Thermal Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "D101-A XF P3807 Explosion-Protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "D201-S XPT Q6055 Explosion-Protected PTZ Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "D201-S XPT Q6075 Explosion-Protected PTZ Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "ExCam XF P1367 Explosion-Protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "ExCam XF Q1645 Explosion-Protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "ExCam XF Q1785 Explosion-Protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "ExCam XPT Q6055 Explosion-Protected PTZ Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "ExCam XPT Q6075 Explosion-Protected PTZ Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "F101-A XF P1367 Explosion-Protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "F101-A XF Q1785 Explosion-protected Network Camera"},
+            {"Category": "Explosion-protected cameras", "Product Name": "XP40-Q1942 Explosion-Protected Thermal Network Camera"},
+            {"Category": "Explosion-protected speakers", "Product Name": "AXIS XC1311 Explosion-Protected Network Horn Speaker"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Companion Cube L"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Companion Cube LW"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1045-LW Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1055-L Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1065-L Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1065-LW Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1075-L Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1124 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1124-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1125 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1125-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1134 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1135 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1135 Mk II Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1135-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1135-E Mk II Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1137 Mk II Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS M1137-E Mk II Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1364 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1364-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1365 Mk II Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1365-E Mk II Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1367 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1367-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1368-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1375 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1375-E Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1377 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1377-LE Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1378 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1378-LE Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1385 Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1385-B Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1385-BE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1385-E Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1387 Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1387-B Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1387-BE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1387-LE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1388 Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1388-B Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1388-BE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1388-LE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1518-E Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS P1518-LE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1615 Mk II Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1615 Mk III Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1615-E Mk II Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1615-LE Mk III Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1645 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1645-LE Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1647 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1647-LE Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1656 Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1656-B Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1656-BE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1656-BLE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1656-LE Box Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1659 Network Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1715 Block Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1728 Block Camera"},
+            {"Category": "Fixed box cameras", "Product Name": "AXIS Q1728-LE Block Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Companion Bullet LE"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Companion Bullet mini LE"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS M2025-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS M2026-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS M2026-LE Mk II Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS M2035-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS M2036-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1405-LE Mk II Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1425-LE Mk II Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1435-E Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1435-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1445-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1447-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1448-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1455-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1465-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1467-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1468-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS P1475-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1700-LE License Plate Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1775 Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1775-E Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1785-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1786-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1798-LE Network Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1805-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1806-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1808-LE Bullet Camera"},
+            {"Category": "Fixed bullet cameras", "Product Name": "AXIS Q1809-LE Bullet Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion 360"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Dome V"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Dome WV"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Dome mini LE"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Eye L"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Eye LVE"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Companion Eye mini L"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3015 Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3016 Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3044-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3044-WV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3045-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3045-WV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3046-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3047-P Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3048-P Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3057-PLVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3057-PLVE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3058-PLVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3064-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3065-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3066-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3067-P Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3068-P Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3075-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3077-PLVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3085-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3086-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3088-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3104-L Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3104-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3105-L Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3105-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3106-L Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3106-L Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3106-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3106-LVE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3115-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3116-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3125-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3126-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3128-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3205-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3206-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3215-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3216-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M3905-R Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4206-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4206-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4215-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4215-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4216-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4216-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4218-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4218-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4225-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4227-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS M4228-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3224-LV Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3224-LVE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3224-V Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3224-VE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3225-LV Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3225-LVE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3225-V Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3225-VE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3227-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3227-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3228-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3228-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3235-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3235-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3245-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3245-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3245-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3245-VE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3247-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3247-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3248-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3248-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3255-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3265-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3265-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3265-V Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3267-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3267-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3268-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3268-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3268-SLVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3275-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3275-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3277-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3277-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3278-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3278-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3285-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3285-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3287-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3287-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3288-LV Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3288-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3374-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3374-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3375-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3375-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3375-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3375-VE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3715-PLVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3717-PLE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3719-PLE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3727-PLE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3807-PVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3818-PVE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3827-PVE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3904-R Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3905-R Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3905-R Mk III Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3915-R Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3925-LRE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3925-R Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P3935-LR Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P4705-PLVE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P4707-PLVE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P9106-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS P9117-PV Corner Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3504-V Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3504-VE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3505-SVE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3505-V Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3505-VE Mk II Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3515-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3515-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3517-LV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3517-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3517-SLVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3518-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3527-LVE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3536-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3538-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3538-SLVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3546-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3548-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3556-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3558-LVE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3615-VE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3617-VE Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3626-VE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3628-VE Dome Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q3819-PVE Panoramic Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q9216-SLV Network Camera"},
+            {"Category": "Fixed dome cameras", "Product Name": "AXIS Q9307-LV Dome Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9104-B Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9104-B Mk II Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9111 Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9111-R Mk II Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9114 Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9114-B Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9114-B Mk II Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS F9114-R Mk II Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS FA51 Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS FA51-B Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS FA54 Main Unit"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1244 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1245 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1245 Mk II Modular Standard Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1254 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1264 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1265 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1265 Mk II Modular Pinhole Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1275 Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1275 Mk II Modular Varifocal Dome Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1280-E Thermal Network Camera"},
+            {"Category": "Modular cameras", "Product Name": "AXIS P1290-E Thermal Network Camera"},
+            {"Category": "Network intercoms", "Product Name": "AXIS A8105-E Network Video Door Station"},
+            {"Category": "Network intercoms", "Product Name": "AXIS A8207-VE Network Video Door Station"},
+            {"Category": "Network intercoms", "Product Name": "AXIS A8207-VE Mk II Network Video Door Station"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I7010-VE Network Intercom"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I7010-VE Safety Network Intercom"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I7020 Network Intercom"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I8016-LVE Network Video Intercom"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I8116-E Network Video Intercom"},
+            {"Category": "Network intercoms", "Product Name": "AXIS I8307-VE Network Video Intercom"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1004-E Network Cabinet Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1110-E Network Cabinet Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1111-E Network Cabinet Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1210-E Network Ceiling Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1211-E Network Ceiling Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1310-E Network Horn Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1310-E Mk II Network Horn Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1410 Network Mini Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1410 Mk II Network Mini Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1610-VE Network Sound Projector"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1710 Network Display Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C1720 Network Display Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C2005 Network Ceiling Speaker"},
+            {"Category": "Network speakers", "Product Name": "AXIS C3003-E Network Horn Speaker"},
+            {"Category": "Network video recorders", "Product Name": "AXIS Companion Recorder 4CH"},
+            {"Category": "Network video recorders", "Product Name": "AXIS S3008 Recorder"},
+            {"Category": "Network video recorders", "Product Name": "AXIS S3008 Mk II Recorder"},
+            {"Category": "Network video recorders", "Product Name": "AXIS S3016 Recorder"},
+            {"Category": "Network video recorders", "Product Name": "AXIS S4000 Rack Recorder"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS M3905-R Dome Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS M4317-PLR Panoramic Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS M4318-PLR Panoramic Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3904-R Mk II Network Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3905-R Mk II Network Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3905-R Mk III Dome Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3915-R Mk II Network Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3925-LRE Network Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3925-R Network Camera"},
+            {"Category": "Onboard cameras", "Product Name": "AXIS P3935-LR Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5000 PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5000-G PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5075 PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5075-G PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5525-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS M5526-E PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5624-E Mk II PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5635-E Mk II PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5654-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5654-E Mk II PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5655-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS P5676-LE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6010-E Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6052 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6052-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054 Mk II PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054 Mk III PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054-E Mk II PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6054-E Mk III PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6055 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6055-C PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6055-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6055-S PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6074 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6074-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6075 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6075-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6075-S PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6075-SE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6078-E PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6124-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6125-LE PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6135-LE PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6154-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6155-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6215-LE PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6225-LE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6315-LE PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6318-LE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6355-LE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q6358-LE PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8615-E PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8641-E PT Thermal Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8642-E PT Thermal Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8685-E PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8685-LE PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8752-E Bispectral PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS Q8752-E Mk II Bispectral PTZ Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS V5925 PTZ Network Camera"},
+            {"Category": "PTZ cameras", "Product Name": "AXIS V5938 PTZ Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Companion 360"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3047-P Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3048-P Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3057-PLVE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3057-PLVE Mk II Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3058-PLVE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3067-P Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3068-P Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M3077-PLVE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4317-PLR Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4317-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4318-PLR Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4318-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4327-P Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS M4328-P Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3715-PLVE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3717-PLE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3719-PLE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3727-PLE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3735-PLE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3737-PLE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3738-PLE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3747-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3748-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3807-PVE Network Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3818-PVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P3827-PVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P4705-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P4707-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS P4708-PLVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q3819-PVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q3839-PVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q3839-SPVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q4809-PVE Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q6020-E Panoramic Camera"},
+            {"Category": "Panoramic cameras", "Product Name": "AXIS Q6300-E Panoramic Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8615-E PTZ Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8641-E PT Thermal Network Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8642-E PT Thermal Network Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8685-E PTZ Network Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8685-LE PTZ Network Camera"},
+            {"Category": "Positioning cameras", "Product Name": "AXIS Q8752-E Bispectral PTZ Camera"},
+            {"Category": "Specialty cameras", "Product Name": "AXIS P9106-V Network Camera"},
+            {"Category": "Specialty cameras", "Product Name": "AXIS P9117-PV Corner Camera"},
+            {"Category": "Specialty cameras", "Product Name": "AXIS Q9216-SLV Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS P1280-E Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS P1290-E Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1941-E Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1941-E PT Mount Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1942-E Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1942-E PT Mount Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1951-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1952-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1961-TE Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1961-XTE Explosion-Protected Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1971-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q1972-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q2101-TE Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q2111-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q2112-E Thermal Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q8641-E PT Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q8642-E PT Thermal Network Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q8752-E Bispectral PTZ Camera"},
+            {"Category": "Thermal cameras", "Product Name": "AXIS Q8752-E Mk II Bispectral PTZ Camera"},
+            {"Category": "Video encoders", "Product Name": "AXIS M7104 Video Encoder"},
+            {"Category": "Video encoders", "Product Name": "AXIS M7116 Video Encoder"},
+            {"Category": "Video encoders", "Product Name": "AXIS P7304 Video Encoder"},
+            {"Category": "Video encoders", "Product Name": "AXIS P7316 Video Encoder"},
+            {"Category": "Video management software", "Product Name": "AXIS Camera Station Cloud Storage"},
+            {"Category": "Video management software", "Product Name": "AXIS Companion Classic"}
+        ];
+
+        // === LOGIC ===
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            if (tab === 'single') {
+                document.getElementById('single-view').classList.remove('hidden');
+                document.getElementById('bulk-view').classList.add('hidden');
+            } else {
+                document.getElementById('single-view').classList.add('hidden');
+                document.getElementById('bulk-view').classList.remove('hidden');
+            }
+        }
+
+        function checkSingleCompatibility() {
+            const query = document.getElementById('searchInput').value.trim().toLowerCase();
+            const resultsDiv = document.getElementById('single-results');
+            resultsDiv.innerHTML = '';
+
+            if (!query) {
+                return;
+            }
+
+            const cleanQuery = query.replace(/\s+/g, ' ');
+            const matches = supportedCameras.filter(cam => {
+                return cam['Product Name'].toLowerCase().includes(cleanQuery);
+            });
+
+            if (matches.length === 0) {
+                resultsDiv.innerHTML = '<div class="result-item unsupported"><span class="model-name">No compatible devices found for "' + query + '"</span><span class="status-badge bg-red">Not Supported</span></div>';
+            } else {
+                let html = `<p>Found ${matches.length} matching device(s):</p>`;
+                matches.forEach(cam => {
+                    html += `<div class="result-item supported">
+                        <div><span class="category">${cam['Category']}</span> <span class="model-name">${cam['Product Name']}</span></div>
+                        <span class="status-badge bg-green">Supported</span>
+                    </div>`;
+                });
+                resultsDiv.innerHTML = html;
+            }
+        }
+
+        // === BULK CSV LOGIC ===
+
+        function processCSV() {
+            const fileInput = document.getElementById('csvInput');
+            const file = fileInput.files[0];
+            const resultsDiv = document.getElementById('bulk-results');
+
+            if (!file) {
+                alert("Please select a CSV file first.");
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const lines = text.split(/\r\n|\n/);
+                
+                const report = { supported: [], unsupported: [] };
+
+                lines.forEach(line => {
+                    // Simple clean: take first part before comma if exists, or whole line
+                    // This assumes the first column contains the model name
+                    let model = line.split(',')[0].trim();
+                    
+                    // Skip empty lines or header-like lines (optional check)
+                    if (!model || model.toLowerCase() === 'model' || model.toLowerCase() === 'camera') return;
+
+                    // Check if this model string is contained in any of the supported product names
+                    // Loose matching: if uploaded "M1135", it matches "AXIS M1135..."
+                    const isSupported = supportedCameras.some(cam => 
+                        cam['Product Name'].toLowerCase().includes(model.toLowerCase())
+                    );
+
+                    if (isSupported) {
+                        report.supported.push(model);
+                    } else {
+                        report.unsupported.push(model);
+                    }
+                });
+
+                displayBulkResults(report);
+            };
+            reader.readAsText(file);
+        }
+
+        function displayBulkResults(report) {
+            const resultsDiv = document.getElementById('bulk-results');
+            const total = report.supported.length + report.unsupported.length;
+            
+            let html = '';
+
+            // Summary Box
+            if (report.unsupported.length === 0) {
+                html += `<div class="summary-box summary-success">Great! All ${total} devices in your list are supported.</div>`;
+            } else {
+                html += `<div class="summary-box summary-warning">Attention: ${report.unsupported.length} out of ${total} devices are NOT supported.</div>`;
+            }
+
+            // List Unsupported First (as requested)
+            if (report.unsupported.length > 0) {
+                html += '<h3>Not Supported Devices:</h3>';
+                report.unsupported.forEach(model => {
+                    html += `<div class="result-item unsupported">
+                        <span class="model-name">${model}</span>
+                        <span class="status-badge bg-red">Not Supported</span>
+                    </div>`;
+                });
+            }
+
+            // Show Supported count or list (optional, let's just show count to keep it clean if list is long)
+            if (report.supported.length > 0) {
+                html += `<h3 style="margin-top:30px;">Supported Devices (${report.supported.length}):</h3>`;
+                // Optional: Toggle to show supported list
+                html += `<p style="color:#666; font-size:0.9em;">(Hidden to focus on incompatible items)</p>`;
+            }
+
+            resultsDiv.innerHTML = html;
+        }
+
+        // Drag and Drop styling events
+        const dropZone = document.getElementById('dropZone');
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => { dropZone.classList.remove('dragover'); });
+        dropZone.addEventListener('drop', (e) => { 
+            e.preventDefault(); 
+            dropZone.classList.remove('dragover');
+            document.getElementById('csvInput').files = e.dataTransfer.files; 
+        });
+
+    </script>
+</body>
+</html>
